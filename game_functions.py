@@ -1,4 +1,4 @@
-"""Module managing game events, bullets, alien fleet, and screen updates."""
+"""Game functions for events, fleet management, collisions, and rendering."""
 
 import sys
 import pygame
@@ -7,20 +7,20 @@ from alien import Alien
 from bullet import Bullet
 
 
-def check_keydown_events(event, ai_settings, screen, ship, bullets):
+def check_keydown_events(event, ai_settings, screen, ship, bullets) -> None:
     """Respond to keypresses."""
     if event.key == pygame.K_RIGHT:
         ship.moving_right = True
     elif event.key == pygame.K_LEFT:
         ship.moving_left = True
-    elif event.key == pygame.K_SPACE and ai_settings.game_active:
+    elif event.key == pygame.K_SPACE:
         fire_bullet(ai_settings, screen, ship, bullets)
     elif event.key == pygame.K_q:
         pygame.quit()
         sys.exit()
 
 
-def check_keyup_events(event, ship):
+def check_keyup_events(event, ship) -> None:
     """Respond to key releases."""
     if event.key == pygame.K_RIGHT:
         ship.moving_right = False
@@ -28,7 +28,9 @@ def check_keyup_events(event, ship):
         ship.moving_left = False
 
 
-def check_events(ai_settings, screen, ship, bullets):
+def check_events(
+    ai_settings, screen, stats, try_again_button, ship, aliens, bullets
+) -> None:
     """Respond to keypresses and mouse events."""
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
@@ -38,60 +40,96 @@ def check_events(ai_settings, screen, ship, bullets):
             check_keydown_events(event, ai_settings, screen, ship, bullets)
         elif event.type == pygame.KEYUP:
             check_keyup_events(event, ship)
+        elif event.type == pygame.MOUSEBUTTONDOWN:
+            mouse_x, mouse_y = pygame.mouse.get_pos()
+            check_try_again_button(
+                ai_settings,
+                screen,
+                stats,
+                try_again_button,
+                ship,
+                aliens,
+                bullets,
+                mouse_x,
+                mouse_y,
+            )
 
 
-def fire_bullet(ai_settings, screen, ship, bullets):
-    """Fire a bullet if limit not reached yet."""
-    bullets_allowed = getattr(ai_settings, "bullets_allowed", 3)
-    if len(bullets) < bullets_allowed:
+def check_try_again_button(
+    ai_settings,
+    screen,
+    stats,
+    try_again_button,
+    ship,
+    aliens,
+    bullets,
+    mouse_x: int,
+    mouse_y: int,
+) -> None:
+    """Restart the game when Try Again is clicked while game is inactive."""
+    if not stats.game_active and try_again_button.rect.collidepoint(mouse_x, mouse_y):
+        ai_settings.fleet_direction = 1
+        stats.reset_stats()
+        stats.game_active = True
+
+        aliens.empty()
+        bullets.empty()
+
+        create_fleet(ai_settings, screen, ship, aliens)
+        ship.center_ship()
+
+
+def fire_bullet(ai_settings, screen, ship, bullets) -> None:
+    """Fire a bullet if the active bullet limit has not been reached."""
+    if len(bullets) < ai_settings.bullets_allowed:
         new_bullet = Bullet(ai_settings, screen, ship)
         bullets.add(new_bullet)
 
 
-def update_bullets(ai_settings, bullets, aliens):
-    """Update bullet positions, remove collisions, and check win condition."""
+def update_bullets(ai_settings, screen, ship, aliens, bullets) -> None:
+    """Update bullet positions, remove off-screen bullets, and handle hits."""
     bullets.update()
 
-    # Ekranın üstünden çıkan mermileri temizler
     for bullet in bullets.copy():
         if bullet.rect.bottom <= 0:
             bullets.remove(bullet)
 
-    # Çarpışan mermi ve kareleri siler
     pygame.sprite.groupcollide(bullets, aliens, True, True)
 
-    # Ekranda hiç kare kalmadıysa oyunu kazanma ekranıyla bitirir
+    # Respawn a fresh fleet once all aliens in the current wave are cleared
     if len(aliens) == 0:
         bullets.empty()
-        ai_settings.game_active = False
-        ai_settings.end_message = "YOU WIN"
+        ai_settings.fleet_direction = 1
+        create_fleet(ai_settings, screen, ship, aliens)
 
 
-def get_number_aliens_x(ai_settings, alien_width):
-    """Determine the number of aliens that fit in a row."""
+def get_number_aliens_x(ai_settings, alien_width: int) -> int:
+    """Determine how many aliens fit in a single row."""
     available_space_x = ai_settings.screen_width - 2 * alien_width
-    return int(available_space_x / (2 * alien_width))
+    return max(1, int(available_space_x / (2 * alien_width)))
 
 
-def get_number_rows(ai_settings, ship_height, alien_height):
-    """Determine the number of rows of aliens that fit on the screen."""
+def get_number_rows(ai_settings, ship_height: int, alien_height: int) -> int:
+    """Determine how many rows of aliens fit on the screen."""
     available_space_y = (
         ai_settings.screen_height - (3 * alien_height) - ship_height
     )
-    return int(available_space_y / (2 * alien_height))
+    return max(1, int(available_space_y / (2 * alien_height)))
 
 
-def create_alien(ai_settings, screen, aliens, alien_number, row_number):
-    """Create an alien and place it in the row."""
+def create_alien(
+    ai_settings, screen, aliens, alien_number: int, row_number: int
+) -> None:
+    """Create an alien and place it in its grid row and column."""
     alien = Alien(ai_settings, screen)
     alien_width = alien.rect.width
     alien.x = alien_width + 2 * alien_width * alien_number
-    alien.rect.x = alien.x
+    alien.rect.x = int(alien.x)
     alien.rect.y = alien.rect.height + 2 * alien.rect.height * row_number
     aliens.add(alien)
 
 
-def create_fleet(ai_settings, screen, ship, aliens):
+def create_fleet(ai_settings, screen, ship, aliens) -> None:
     """Create a full fleet of aliens."""
     alien = Alien(ai_settings, screen)
     number_aliens_x = get_number_aliens_x(ai_settings, alien.rect.width)
@@ -104,67 +142,80 @@ def create_fleet(ai_settings, screen, ship, aliens):
             create_alien(ai_settings, screen, aliens, alien_number, row_number)
 
 
-def check_fleet_edges(ai_settings, aliens):
-    """Respond appropriately if any aliens have reached an edge."""
+def check_fleet_edges(ai_settings, aliens) -> None:
+    """Drop and reverse fleet direction if any alien reaches a screen edge."""
     for alien in aliens.sprites():
         if alien.check_edges():
             change_fleet_direction(ai_settings, aliens)
             break
 
 
-def change_fleet_direction(ai_settings, aliens):
-    """Drop the entire fleet and change the fleet's direction."""
+def change_fleet_direction(ai_settings, aliens) -> None:
+    """Drop the entire fleet and flip horizontal direction."""
     for alien in aliens.sprites():
         alien.rect.y += ai_settings.fleet_drop_speed
     ai_settings.fleet_direction *= -1
 
 
-def check_aliens_bottom(ai_settings, screen, aliens):
+def ship_hit(ai_settings, screen, stats, ship, aliens, bullets) -> None:
+    """Respond to the ship being hit by an alien or aliens reaching bottom."""
+    if stats.ships_left > 1:
+        stats.ships_left -= 1
+
+        aliens.empty()
+        bullets.empty()
+
+        ai_settings.fleet_direction = 1
+        create_fleet(ai_settings, screen, ship, aliens)
+        ship.center_ship()
+
+        pygame.time.delay(500)
+    else:
+        stats.ships_left = 0
+        stats.game_active = False
+
+
+def check_aliens_bottom(ai_settings, screen, stats, ship, aliens, bullets) -> None:
     """Check if any aliens have reached the bottom of the screen."""
     screen_rect = screen.get_rect()
     for alien in aliens.sprites():
         if alien.rect.bottom >= screen_rect.bottom:
-            ai_settings.game_active = False
-            ai_settings.end_message = "GAME OVER"
+            ship_hit(ai_settings, screen, stats, ship, aliens, bullets)
             break
 
 
-def update_aliens(ai_settings, screen, aliens):
-    """Check edges/bottom, then update all alien positions."""
+def update_aliens(ai_settings, screen, stats, ship, aliens, bullets) -> None:
+    """Update fleet movement and check collisions with ship or bottom edge."""
     check_fleet_edges(ai_settings, aliens)
     aliens.update()
-    check_aliens_bottom(ai_settings, screen, aliens)
+
+    if pygame.sprite.spritecollideany(ship, aliens):
+        ship_hit(ai_settings, screen, stats, ship, aliens, bullets)
+
+    check_aliens_bottom(ai_settings, screen, stats, ship, aliens, bullets)
 
 
-def draw_end_message(ai_settings, screen):
-    """Draw YOU WIN or GAME OVER text at the center of the screen."""
-    if not ai_settings.end_message:
-        return
-
-    font = pygame.font.SysFont(None, 96)
-    color = (
-        ai_settings.win_color
-        if ai_settings.end_message == "YOU WIN"
-        else ai_settings.lose_color
-    )
-    text_surface = font.render(ai_settings.end_message, True, color)
-    text_rect = text_surface.get_rect()
-    text_rect.center = screen.get_rect().center
-    screen.blit(text_surface, text_rect)
-
-
-def update_screen(ai_settings, screen, ship, aliens, bullets):
+def update_screen(
+    ai_settings, screen, stats, ship, aliens, bullets, try_again_button
+) -> None:
     """Update images on the screen and flip to the new screen."""
     screen.fill(ai_settings.bg_color)
 
-    if ai_settings.game_active:
-        for bullet in bullets.sprites():
-            bullet.draw_bullet()
-        ship.blitme()
-        aliens.draw(screen)
-    else:
-        draw_end_message(ai_settings, screen)
+    for bullet in bullets.sprites():
+        bullet.draw_bullet()
+
+    ship.blitme()
+    aliens.draw(screen)
+
+    # Draw Game Over banner and Try Again button when inactive
+    if not stats.game_active:
+        title_font = pygame.font.SysFont(None, 64)
+        game_over_surf = title_font.render("GAME OVER", True, (255, 95, 95))
+        game_over_rect = game_over_surf.get_rect()
+        game_over_rect.centerx = screen.get_rect().centerx
+        game_over_rect.centery = try_again_button.rect.top - 48
+        screen.blit(game_over_surf, game_over_rect)
+
+        try_again_button.draw_button()
 
     pygame.display.flip()
-```[cite: 1, 2, 4, 7, 9]
-
