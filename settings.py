@@ -12,8 +12,8 @@ class Settings:
         self.bg_color = (20, 24, 38)
 
         # Ship settings
-        self.ship_speed_factor = 6.0
-        self.ship_limit = 3
+        self.ship_speed_factor = 9.0
+        self.ship_limit = 1
 
         # Bullet settings
         self.bullet_speed_factor = 9.0
