@@ -86,7 +86,7 @@ def fire_bullet(ai_settings, screen, ship, bullets) -> None:
         bullets.add(new_bullet)
 
 
-def update_bullets(ai_settings, screen, ship, aliens, bullets) -> None:
+def update_bullets(ai_settings, screen, stats, ship, aliens, bullets) -> None:
     """Update bullet positions, remove off-screen bullets, and handle hits."""
     bullets.update()
 
@@ -96,11 +96,11 @@ def update_bullets(ai_settings, screen, ship, aliens, bullets) -> None:
 
     pygame.sprite.groupcollide(bullets, aliens, True, True)
 
-    # Respawn a fresh fleet once all aliens in the current wave are cleared
+    # Trigger victory screen when all aliens are defeated
     if len(aliens) == 0:
         bullets.empty()
-        ai_settings.fleet_direction = 1
-        create_fleet(ai_settings, screen, ship, aliens)
+        stats.game_won = True
+        stats.game_active = False
 
 
 def get_number_aliens_x(ai_settings, alien_width: int) -> int:
@@ -172,6 +172,7 @@ def ship_hit(ai_settings, screen, stats, ship, aliens, bullets) -> None:
         pygame.time.delay(500)
     else:
         stats.ships_left = 0
+        stats.game_won = False
         stats.game_active = False
 
 
@@ -207,14 +208,21 @@ def update_screen(
     ship.blitme()
     aliens.draw(screen)
 
-    # Draw Game Over banner and Try Again button when inactive
+    # Draw Win / Game Over banner and Try Again button when inactive
     if not stats.game_active:
-        title_font = pygame.font.SysFont(None, 64)
-        game_over_surf = title_font.render("GAME OVER", True, (255, 95, 95))
-        game_over_rect = game_over_surf.get_rect()
-        game_over_rect.centerx = screen.get_rect().centerx
-        game_over_rect.centery = try_again_button.rect.top - 48
-        screen.blit(game_over_surf, game_over_rect)
+        title_font = pygame.font.SysFont(None, 72)
+        if stats.game_won:
+            banner_text = "YOU WON!"
+            banner_color = (80, 235, 130)
+        else:
+            banner_text = "GAME OVER"
+            banner_color = (255, 95, 95)
+
+        banner_surf = title_font.render(banner_text, True, banner_color)
+        banner_rect = banner_surf.get_rect()
+        banner_rect.centerx = screen.get_rect().centerx
+        banner_rect.centery = try_again_button.rect.top - 52
+        screen.blit(banner_surf, banner_rect)
 
         try_again_button.draw_button()
 
